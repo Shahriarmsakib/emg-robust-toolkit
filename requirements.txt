@@ -13,6 +13,16 @@ mediapy
 plotly
 kaleido
 requests
+# emg2pose imports these but declares no pip dependencies of its own
+# (it expects its conda environment.yml), so a plain pip install needs them:
+joblib
+h5py
+scipy
+
+# For notebooks/demo.ipynb and the tests:
+jupyter
+nbconvert
+pytest
 
 # emg2pose and its UmeTrack submodule are not on PyPI -- see README
 # "Run a sweep" for the one-time clone + editable install.

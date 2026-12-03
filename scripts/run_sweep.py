@@ -4,11 +4,15 @@ held-out emg2pose user session, writing results/final_<model>_user<N>.csv.
 
     python scripts/run_sweep.py --model neuropose --user 1
     python scripts/run_sweep.py --model vemg2pose --user 2
+    python scripts/run_sweep.py --model neuropose --user 1 --suite extended
 
 Requires emg2pose and UmeTrack installed (see README "Run a sweep" for the
 one-time setup) and PyTorch (CPU is fine; a full sweep is ~37 forward passes
 over 406 windows). Checkpoints and the two held-out sessions are downloaded
 automatically into --cache on first use.
+
+--suite extended runs the post-review suite instead (single-channel dropout,
+combined faults, per-channel gain) and writes results/extended/.
 """
 import argparse
 import sys
@@ -32,9 +36,22 @@ def main():
                      help="output CSV (default: results/final_<model>_user<N>.csv)")
     ap.add_argument("--cache", type=Path, default=REPO / ".cache",
                      help="where downloaded data/checkpoints are cached")
+    ap.add_argument("--suite", choices=["paper", "extended"], default="paper",
+                     help="paper: the 37-config sweep in the paper (default); "
+                          "extended: single-channel dropout, combined faults, per-channel gain")
+    ap.add_argument("--distinct-dropout", action="store_true",
+                     help="paper suite only: never let two seeds drop the same channel set "
+                          "(the paper's results were produced without this)")
     a = ap.parse_args()
 
-    out_path = a.out or REPO / "results" / f"final_{a.model}_user{a.user}.csv"
+    if a.suite == "extended":
+        configs = sweep.build_extended_configs()
+        default_out = REPO / "results" / "extended" / f"extended_{a.model}_user{a.user}.csv"
+    else:
+        configs = sweep.build_configs(distinct_dropout=a.distinct_dropout)
+        sub = REPO / "results" / "distinct_dropout" if a.distinct_dropout else REPO / "results"
+        default_out = sub / f"final_{a.model}_user{a.user}.csv"  # never overwrites the paper's CSVs
+    out_path = a.out or default_out
     ckpt_dir = data.fetch_checkpoints(a.cache)
     session_dir = data.get_session_dir(a.user, a.cache)
 
@@ -42,7 +59,7 @@ def main():
     loader = sweep.build_loader(session_dir)
     print(f"{len(loader.dataset)} windows total")
 
-    sweep.run_sweep(model_adapter, loader, a.model, data.USER_SESSION[a.user], out_path)
+    sweep.run_sweep(model_adapter, loader, a.model, data.USER_SESSION[a.user], out_path, configs)
 
 
 if __name__ == "__main__":

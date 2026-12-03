@@ -1,4 +1,8 @@
-"""The four EMG-Robust perturbation operators.
+"""The EMG-Robust perturbation operators.
+
+The paper's four operators (additive noise, channel dropout, amplitude
+scaling, temporal shift) plus three added after review: per-channel gain,
+single-channel dropout and combined faults (any operators composed).
 
 Each takes a batch of raw EMG (shape [batch, 16, window_length]) and returns
 a perturbed copy. None of them depend on which model or dataset produced the
@@ -44,6 +48,31 @@ def select_dropout_channels(n_channels, seed, total_channels=16):
     return sorted(rng.choice(total_channels, size=n_channels, replace=False).tolist())
 
 
+def select_distinct_dropout_sets(n_channels, seeds, total_channels=16):
+    """Like `select_dropout_channels`, but guarantees that no two seeds drop
+    the same channel set (the mild-dropout collision in the paper's sweep).
+
+    Seeds are processed in order; a seed whose set repeats an earlier one is
+    redrawn from (seed, attempt) until a new set comes up. Returns
+    {seed: channels}. The first seed always gets the same set as
+    `select_dropout_channels`, and so does every seed that did not collide.
+    """
+    from math import comb
+    if len(seeds) > comb(total_channels, n_channels):
+        raise ValueError("more seeds than distinct channel sets")
+    chosen, taken = {}, set()
+    for seed in seeds:
+        channels = select_dropout_channels(n_channels, seed, total_channels)
+        attempt = 0
+        while tuple(channels) in taken:
+            attempt += 1
+            rng = np.random.default_rng([seed, attempt])
+            channels = sorted(rng.choice(total_channels, size=n_channels, replace=False).tolist())
+        taken.add(tuple(channels))
+        chosen[seed] = channels
+    return chosen
+
+
 def apply_channel_mask(emg, channels):
     """Zero the given channel indices for every window in the batch."""
     emg = emg.clone()
@@ -60,8 +89,9 @@ def temporal_shift(emg, shift_samples):
     """Delay the signal by `shift_samples`, zero-padded at the start.
 
     A negative value would advance the signal instead; EMG-Robust only uses
-    positive delays, modeling control-loop latency (the EMG arriving later
-    than the model expects).
+    positive delays. This models signal-target misalignment within a
+    recorded window (the EMG lags the pose labels it is scored against). It
+    is an offline stand-in, not closed-loop controller latency.
     """
     emg = emg.clone()
     if shift_samples == 0:
@@ -72,6 +102,35 @@ def temporal_shift(emg, shift_samples):
     else:
         shifted[:, :, :shift_samples] = emg[:, :, shift_samples:]
     return shifted
+
+
+GAIN_SEED_OFFSET = 1000  # gain draws use seed + 1000, so they are independent
+                         # of the noise/dropout draws that share the same seed
+
+
+def sample_channel_gains(low, seed, total_channels=16):
+    """One gain per channel, g_c ~ U(low, 1), deterministic from (low, seed).
+    Fixed for the whole run, like dropout: an electrode shift changes each
+    channel's contact by a different amount and stays that way."""
+    rng = np.random.default_rng(GAIN_SEED_OFFSET + seed)
+    return rng.uniform(low, 1.0, size=total_channels).astype(np.float32)
+
+
+def channel_gain(emg, gains):
+    """x_c[t] * g_c: a different gain on every channel (an electrode-shift
+    stand-in). `amplitude_scale` is the special case of equal gains."""
+    gains = torch.as_tensor(gains, dtype=emg.dtype)
+    return emg * gains.view(1, -1, 1)
+
+
+def compose(*fns):
+    """Apply several perturbations in order: compose(f, g)(x) = g(f(x)).
+    Used for combined faults, e.g. dropout then noise."""
+    def combined(emg):
+        for fn in fns:
+            emg = fn(emg)
+        return emg
+    return combined
 
 
 def make_perturbation(perturbation: str, value, seed=None):
@@ -91,4 +150,17 @@ def make_perturbation(perturbation: str, value, seed=None):
         return partial(amplitude_scale, scale=value), ""
     if perturbation == "temporal_shift":
         return partial(temporal_shift, shift_samples=value), ""
+    if perturbation == "single_channel":
+        return partial(apply_channel_mask, channels=[int(value)]), str(int(value))
+    if perturbation == "channel_gain":
+        return partial(channel_gain, gains=torch.from_numpy(sample_channel_gains(value, seed))), ""
+    if perturbation == "combined":
+        # value is a list of (perturbation, value) pairs, applied in that
+        # order, all with the same seed, e.g. [("dropout", 2), ("noise", 0.3)].
+        fns, dropped = [], ""
+        for name, v in value:
+            fn, d = make_perturbation(name, v, seed)
+            fns.append(fn)
+            dropped = dropped or d
+        return compose(*fns), dropped
     raise ValueError(f"Unknown perturbation {perturbation!r}")

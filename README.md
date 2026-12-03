@@ -15,7 +15,19 @@ EMG-Robust applies one perturbation at a time to held-out surface-EMG recordings
 | Amplitude scaling | gain | ×0.75 | ×0.5 | ×0.25 | 1 (deterministic) |
 | Temporal shift | delay τ | 20 ms | 50 ms | 100 ms | 1 (deterministic) |
 
-σ<sub>c</sub> is the standard deviation of channel *c* within the 5-s window being perturbed. The shift delays the signal (zero-padded at the start) and is applied in samples (40 / 100 / 200 at 2 kHz). For each model × user, a sweep is 37 runs: 1 clean, 15 noise, 15 dropout, 3 amplitude and 3 shift.
+σ<sub>c</sub> is the standard deviation of channel *c* within the 5-s window being perturbed. The shift delays the signal (zero-padded at the start) and is applied in samples (40 / 100 / 200 at 2 kHz). It models **signal–target misalignment** within a recorded window (the EMG lags the pose it is scored against); it is an offline stand-in, not closed-loop controller latency. For each model × user, a sweep is 37 runs: 1 clean, 15 noise, 15 dropout, 3 amplitude and 3 shift.
+
+### Extended suite (added after review)
+
+`--suite extended` runs three further perturbations, 36 runs per model × user:
+
+| Perturbation | What it does | Runs |
+|---|---|---|
+| Single-channel dropout | Zero each of the 16 channels on its own, to rank electrodes by how much losing them hurts | 16 |
+| Combined fault | 2-channel dropout, then α = 0.3 noise, same seed for both | 5 seeds |
+| Per-channel gain | Scale each channel by its own gain g<sub>c</sub> ~ U(a, 1), a = 0.75 / 0.5 / 0.25 (an electrode-shift stand-in; uniform amplitude scaling is the special case of equal gains) | 3 levels × 5 seeds |
+
+Every operator is in `emg_robust/perturbations.py`, and `compose(f, g, …)` combines any of them into a multi-fault perturbation.
 
 ## Quick start: reproduce Table 1 and Fig. 2 (no dataset or GPU needed)
 
@@ -24,7 +36,7 @@ pip install pandas numpy matplotlib   # all that make_report.py needs
 python scripts/make_report.py
 ```
 
-This reads the sweep results shipped in `results/` and writes `report/` in a few seconds:
+This reads the sweep results shipped in `results/` and writes `report/` in a few seconds. This path only regenerates the tables and figure from the shipped CSVs; it does not rerun any model (see *Run a sweep* for that):
 
 | File | Contents |
 |---|---|
@@ -55,22 +67,27 @@ pip install -e emg2pose_repo -e emg2pose_repo/emg2pose/UmeTrack
 pip install -r requirements.txt
 ```
 
+`emg2pose` declares no pip dependencies of its own (it expects its conda environment), so `requirements.txt` also lists the packages it imports (`joblib`, `h5py`, `scipy`).
+
 Then run a sweep:
 
 ```bash
 python scripts/run_sweep.py --model neuropose --user 1
 python scripts/run_sweep.py --model vemg2pose --user 2
+python scripts/run_sweep.py --model neuropose --user 1 --suite extended   # post-review suite
 ```
 
-`--model` is `neuropose` or `vemg2pose`; `--user` is `1` or `2`. The official checkpoints and both held-out sessions (the mini subset for User 1, a second session streamed from the full archive for User 2) are downloaded automatically into `.cache/` on first use — no manual data setup needed. Add `--out <path>` to override the default `results/final_<model>_user<N>.csv`, or `--cache <dir>` to change where downloads are cached. Each sweep writes one CSV to `results/`, with one row per run:
+**Runtime and hardware.** No GPU is needed. On a laptop CPU (Apple Silicon, 10 cores) one 37-run sweep takes about 4–12 minutes, peaks at ≤ 2.1 GB of RAM, and the first run downloads about 2.5 GB in total (checkpoints, the mini subset, and the part of the full archive streamed for User 2). Reproducing all four sweeps this way matches the shipped CSVs to within 4 × 10⁻⁶ mm.
+
+`--model` is `neuropose` or `vemg2pose`; `--user` is `1` or `2`. The official checkpoints and both held-out sessions (the mini subset for User 1, a second session streamed from the full archive for User 2) are downloaded automatically into `.cache/` on first use — no manual data setup needed. Add `--out <path>` to override the default `results/final_<model>_user<N>.csv`, or `--cache <dir>` to change where downloads are cached. `--suite extended` writes to `results/extended/` and `--distinct-dropout` to `results/distinct_dropout/`, so neither overwrites the paper's CSVs. Each sweep writes one CSV to `results/`, with one row per run:
 
 | Column | Meaning |
 |---|---|
 | `model` | Model name (`neuropose`, `vemg2pose`, …) |
-| `user_session` | emg2pose session ID of the held-out user |
-| `perturbation` | `baseline`, `noise`, `dropout`, `amplitude` or `temporal_shift` |
+| `user_session` | emg2pose **user** ID of the held-out user (the `user` column of emg2pose's `metadata.csv`; the column name is kept for compatibility) |
+| `perturbation` | `baseline`, `noise`, `dropout`, `amplitude` or `temporal_shift`; the extended suite adds `single_channel`, `combined` and `channel_gain` |
 | `level` | `none`, `mild`, `moderate` or `severe` |
-| `value` | Swept parameter: α (noise), channels zeroed (dropout), gain (amplitude), or delay in samples (temporal shift) |
+| `value` | Swept parameter: α (noise), channels zeroed (dropout), gain (amplitude), delay in samples (temporal shift), channel index (single channel), lower gain bound a (channel gain), or e.g. `dropout:2+noise:0.3` (combined) |
 | `seed` | Random seed (stochastic perturbations only) |
 | `landmark_mm` | 3D hand-landmark distance (Euclidean, mm) |
 | `fingertip_mm` | Same, fingertip landmarks only (mm) |
@@ -90,7 +107,7 @@ class ModelAdapter:
         emg2pose.metrics.LandmarkDistances."""
 ```
 
-`load_model(name, ckpt_dir)` builds this for emg2pose's own checkpoints (`"neuropose"`, `"vemg2pose"`). To stress-test a different EMG→pose model, write your own loader returning an object with that same `.predict()` signature — nothing else in the toolkit (perturbations, metrics, sweep, report) depends on the model's internals, only on this one call. For example, a plain PyTorch model that maps EMG directly to joint angles (no FK, no mask):
+This one method is the whole interface: `predict(batch) -> (pred, target, mask)`. `load_model(name, ckpt_dir)` builds it for emg2pose's own checkpoints (`"neuropose"`, `"vemg2pose"`). To stress-test a different EMG→pose model, write your own loader returning an object with that same `.predict()` signature — nothing else in the toolkit (perturbations, metrics, sweep, report) depends on the model's internals, only on this one call. For example, a plain PyTorch model that maps EMG directly to joint angles (no FK, no mask):
 
 ```python
 class PlainModelAdapter:
@@ -126,7 +143,10 @@ Fig. 2: Increase in landmark error (%) relative to each user–model clean basel
 ## Notes and limitations
 
 - **Scope.** Two held-out emg2pose users (U1 = user `d387095792`, U2 = user `29ddab35d7`) and two models. The results demonstrate the toolkit; they are not a statistical comparison of models.
-- **Mild dropout.** Seeds 0 and 2 both drop channel 13, so the mild level covers 4 distinct channel sets in 5 runs. The shipped results are reported as-run, without resampling to avoid the collision. `make_report.py` prints this check whenever it finds repeated channel sets.
+- **Mild dropout.** Seeds 0 and 2 both drop channel 13, so the mild level covers 4 distinct channel sets in 5 runs. The shipped results are reported as-run, without resampling to avoid the collision. `make_report.py` prints this check whenever it finds repeated channel sets. For new sweeps, `--distinct-dropout` redraws any repeated set, and the extended suite's single-channel dropout tests every channel exactly once.
+- **Evaluation details.** No windows are excluded: each file is cut into non-overlapping 5-s windows (406 for U1, 472 for U2) and only the incomplete last window of each file is dropped. Time points with hand-tracking (IK) failures are masked inside emg2pose's metric, not removed. Every configuration and both models use the same windows and mask. Each window is predicted independently (vemg2pose's LSTM state is reset every forward pass and each window starts from a zero pose). vemg2pose's first 895 ms per window is unscored context, so the zero-padded part of a temporal shift does not reach its scored span.
+- **User 2 selection.** `data.py` streams the full archive and takes the first held-out-user session other than User 1's; rerunning it fetches the same session.
+- **Scope of the results.** They measure offline sensitivity to input perturbations, not effects on a robot, usability or safety. Seed-to-seed spread is not between-person variation. The U2 amplitude result holds for uniform scaling; with per-channel gain the U2 ranking of the two models flips.
 - **Noise scale.** σ<sub>c</sub> is computed per window, so the noise level follows each window's own signal level.
 - **Fingertip error** is in `report/summary.csv`. Its % change closely tracks landmark error (r = 0.997 across the 48 conditions).
 
@@ -135,19 +155,21 @@ Fig. 2: Increase in landmark error (%) relative to each user–model clean basel
 ```
 emg-robust/
 ├── emg_robust/
-│   ├── perturbations.py   # the four perturbation operators
+│   ├── perturbations.py   # the perturbation operators
 │   ├── adapter.py         # loads a model (NeuroPose, vemg2pose, or your own)
 │   ├── metrics.py         # landmark-distance evaluation (wraps emg2pose.metrics)
 │   ├── data.py            # fetches checkpoints + the two held-out sessions
-│   └── sweep.py           # builds the 37-config sweep and runs it
+│   └── sweep.py           # builds the 37-config sweep (and the extended suite) and runs it
 ├── scripts/
 │   ├── run_sweep.py       # CLI: run the sweep for one model and user
 │   └── make_report.py     # Table 1, Fig. 2 and summary CSVs from results/
 ├── results/               # sweep CSVs used in the paper
 ├── report/                # generated by make_report.py
 ├── notebooks/demo.ipynb
+├── tests/                 # pytest; needs only numpy and torch
 ├── docs/figure1_pipeline.png
 ├── requirements.txt
+├── pyproject.toml
 └── LICENSE
 ```
 
@@ -158,6 +180,15 @@ The emg2pose dataset, code and pretrained checkpoints are released by their auth
 EMG-Robust's own code (everything in `emg_robust/` and `scripts/`) is released under the MIT License (see `LICENSE`) — it only imports emg2pose, it does not copy any of its source.
 
 `make_report.py` was tested with Python 3.11, pandas 3.0, NumPy 2.4 and Matplotlib 3.10.
+
+## Tests
+
+```bash
+pip install numpy torch pytest
+pytest
+```
+
+The tests cover the operators only (fixed seeds give the same output, severity 0 leaves the signal unchanged, the extended operators behave as documented) and need no dataset, checkpoints or emg2pose.
 
 ## Citation
 
