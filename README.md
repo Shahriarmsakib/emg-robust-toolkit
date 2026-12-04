@@ -2,6 +2,8 @@
 
 A lightweight toolkit for stress-testing EMG-based hand-pose models under controlled input perturbations.
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24808973.svg)](https://doi.org/10.5281/zenodo.24808973)
+
 EMG-Robust applies one perturbation at a time to held-out surface-EMG recordings, at three severity levels: additive noise, channel dropout (the selected channels are zeroed), amplitude scaling, and temporal shift (the signal is delayed, zero-padded at the start). It runs a pose model on the perturbed input and reports how much the 3D hand-landmark error grows relative to clean input. Models plug in through a thin adapter, so the same sweep can be run on other EMG→pose models.
 
 ![EMG-Robust pipeline](docs/figure1_pipeline.png)
@@ -208,4 +210,4 @@ If you use EMG-Robust, please cite:
 }
 ```
 
-The DOI will be added once the proceedings are published.
+The software release is archived on Zenodo: [10.5281/zenodo.24808973](https://doi.org/10.5281/zenodo.24808973). The paper's DOI will be added once the proceedings are published.
