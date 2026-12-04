@@ -196,4 +196,16 @@ The tests cover the operators only (fixed seeds give the same output, severity 0
 
 ## Citation
 
-[anonymized for review]
+If you use EMG-Robust, please cite:
+
+```bibtex
+@inproceedings{sakib2027emgrobust,
+  title     = {{EMG-Robust}: A Lightweight Stress-Testing Toolkit for {EMG}-Based Human-Robot Interfaces},
+  author    = {Sakib, Shahriar M. and Hafiz, Khandaker Nusaiba},
+  booktitle = {Proceedings of the 2027 ACM/IEEE International Conference on Human-Robot Interaction (HRI '27)},
+  year      = {2027},
+  publisher = {ACM}
+}
+```
+
+The DOI will be added once the proceedings are published.
