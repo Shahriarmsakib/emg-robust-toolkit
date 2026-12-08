@@ -3,9 +3,10 @@
 A lightweight toolkit for stress-testing EMG-based hand-pose models under controlled input perturbations.
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24808973.svg)](https://doi.org/10.5281/zenodo.24808973)
+[![arXiv](https://img.shields.io/badge/arXiv-2612.08524-b31b1b.svg)](https://arxiv.org/abs/2612.08524)
 [![Preprint](https://img.shields.io/badge/preprint-10.5281%2Fzenodo.24812118-blue)](https://doi.org/10.5281/zenodo.24812118)
 
-Paper (HRI '27 Short Contribution, preprint): [doi.org/10.5281/zenodo.24812118](https://doi.org/10.5281/zenodo.24812118)
+Paper (HRI '27 Short Contribution, preprint): [arXiv:2612.08524](https://arxiv.org/abs/2612.08524), also on Zenodo at [doi.org/10.5281/zenodo.24812118](https://doi.org/10.5281/zenodo.24812118)
 
 EMG-Robust applies one perturbation at a time to held-out surface-EMG recordings, at three severity levels: additive noise, channel dropout (the selected channels are zeroed), amplitude scaling, and temporal shift (the signal is delayed, zero-padded at the start). It runs a pose model on the perturbed input and reports how much the 3D hand-landmark error grows relative to clean input. Models plug in through a thin adapter, so the same sweep can be run on other EMG→pose models.
 
@@ -220,11 +221,12 @@ Until the proceedings are out, the preprint can be cited as:
   title     = {{EMG-Robust}: A Lightweight Stress-Testing Toolkit for {EMG}-Based Human-Robot Interfaces},
   author    = {Sakib, Shahriar M. and Hafiz, Khandaker Nusaiba},
   year      = {2026},
-  publisher = {Zenodo},
-  doi       = {10.5281/zenodo.24812118},
-  url       = {https://doi.org/10.5281/zenodo.24812118},
+  eprint    = {2612.08524},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.RO},
+  url       = {https://arxiv.org/abs/2612.08524},
   note      = {Preprint. Accepted at HRI '27}
 }
 ```
 
-The paper preprint is on Zenodo: [10.5281/zenodo.24812118](https://doi.org/10.5281/zenodo.24812118). The software release is archived separately: [10.5281/zenodo.24808973](https://doi.org/10.5281/zenodo.24808973). The ACM DOI of the paper will be added once the proceedings are published.
+The paper preprint is on arXiv: [2612.08524](https://arxiv.org/abs/2612.08524), with a copy on Zenodo: [10.5281/zenodo.24812118](https://doi.org/10.5281/zenodo.24812118). The software release is archived separately: [10.5281/zenodo.24808973](https://doi.org/10.5281/zenodo.24808973). The ACM DOI of the paper will be added once the proceedings are published.
